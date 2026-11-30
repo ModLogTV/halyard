@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "includes": [
@@ -11,7 +11,8 @@
       "!**/drizzle/meta",
       "!**/src/components/ui",
       "!**/src/styles.css",
-      "!**/test/fixtures/*.json"
+      "!**/test/fixtures/*.json",
+      "!**/deploy/helm/*/templates"
     ]
   },
   "formatter": {
@@ -20,16 +21,19 @@
     "indentWidth": 2,
     "lineWidth": 100
   },
+  "markdown": {
+    "formatter": { "enabled": false }
+  },
   "javascript": {
     "formatter": { "quoteStyle": "single", "semicolons": "asNeeded", "trailingCommas": "all" }
   },
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "suspicious": { "noExplicitAny": "warn" },
       "style": { "noNonNullAssertion": "off" },
-      "a11y": { "recommended": true }
+      "a11y": { "preset": "recommended" }
     }
   },
   "assist": { "actions": { "source": { "organizeImports": "on" } } }

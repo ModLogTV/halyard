@@ -69,7 +69,7 @@ export function RolloutBar({
                   className="flex min-w-0 items-center justify-center border-background border-r transition-[width] duration-200 last:border-r-0"
                   style={{
                     width: `${width}%`,
-                    backgroundColor: variantColor(index < 0 ? 0 : index),
+                    backgroundColor: variantColor(Math.max(index, 0)),
                   }}
                 >
                   {showLabels && width >= LABEL_MIN_WIDTH ? (
