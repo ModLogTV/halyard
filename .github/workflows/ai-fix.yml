@@ -118,7 +118,7 @@ jobs:
           allowed_bots: "renovate[bot],github-actions[bot]"
           claude_args: >-
             --max-turns 100
-            --allowedTools "Read,Edit,MultiEdit,Write,Glob,Grep,LS,TodoWrite,WebFetch,WebSearch,Bash(bun:*),Bash(bunx:*),Bash(node:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(ls:*),Bash(cat:*)"
+            --allowedTools "Read,Edit,MultiEdit,Write,Glob,Grep,LS,TodoWrite,WebFetch,WebSearch,Bash(bun:*),Bash(bunx:*),Bash(node:*),Bash(go:*),Bash(cargo:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(ls:*),Bash(cat:*)"
             --disallowedTools "Bash(git push:*),Bash(git commit:*),Bash(git reset:*),Bash(git checkout:*)"
           prompt: |
             CI failed on the dependency update branch `${{ env.BRANCH }}` of ${{ github.repository }}
@@ -162,7 +162,16 @@ jobs:
         run: |
           set -euo pipefail
           summary=$(jq -r '[.[] | select(.type == "result") | .result] | last // empty' "$EXECUTION_FILE" 2>/dev/null || true)
-          if [ -z "$(git status --porcelain)" ]; then
+          # The loop guard above counts commits by "claude[bot]", so every commit pushed from
+          # here uses that name (the action sets it too, e.g. for tools such as `nx migrate`
+          # that commit on their own).
+          git config user.name "claude[bot]"
+          git config user.email "41898282+claude[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit --quiet -m "fix: repair CI after dependency update" -m "AI fix for $RUN_URL. Needs a manual review."
+          fi
+          if [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ]; then
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file - <<EOF
           The AI fix for $RUN_URL changed nothing.
 
@@ -170,10 +179,6 @@ jobs:
           EOF
             exit 0
           fi
-          git config user.name "claude[bot]"
-          git config user.email "claude[bot]@users.noreply.github.com"
-          git add -A
-          git commit --quiet -m "fix: repair CI after dependency update" -m "AI fix for $RUN_URL. Needs a manual review."
           git push origin "HEAD:$BRANCH"
           for workflow in $CI_WORKFLOWS; do
             gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
