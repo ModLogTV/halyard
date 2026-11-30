@@ -1,2 +1,5 @@
 [install]
 exact = false
+# Install no package version younger than 3 days (protects against compromised releases,
+# also during Renovate lockfile maintenance). Keep in step with minimumReleaseAge in renovate.json.
+minimumReleaseAge = 259200
