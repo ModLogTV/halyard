@@ -8,7 +8,7 @@
     "apps/*",
     "packages/*"
   ],
-  "packageManager": "bun@1.3.14",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "turbo run dev --filter=@halyard/web",
     "build": "turbo run build",
