@@ -142,8 +142,9 @@ fix() {
   fi
 
   git switch -C "$branch"
-  # Security fixes skip the minimumReleaseAge wait from bunfig.toml on purpose.
-  bun audit fix --minimum-release-age=0 "${ignore_args[@]}"
+  # Security fixes skip the minimumReleaseAge wait from bunfig.toml on purpose. bun audit fix
+  # exits 1 while advisories remain (e.g. ones only a major fixes), so the diff decides below.
+  bun audit fix --minimum-release-age=0 "${ignore_args[@]}" || true
 
   if git diff --quiet; then
     {
