@@ -1,0 +1,70 @@
+name: Compose
+
+# Tests the Docker Compose setups with real data volumes: a fresh install, and existing volumes
+# from older Postgres majors that the postgres service upgrades on start. Runs on PRs that change
+# a Compose file, so a Postgres major update from Renovate is proven before it is merged.
+# The CI workflow stays the gate for the AI fix and audit workflows; this one adds a check.
+# Run the same tests locally with scripts/test-compose.sh.
+
+on:
+  pull_request:
+    paths:
+      - deploy/compose/**
+      - docker-compose.yml
+      - scripts/test-compose.sh
+      - .github/workflows/compose.yml
+  workflow_dispatch:
+
+concurrency:
+  group: compose-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    name: Compose fresh install and Postgres upgrade
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # deploy/compose/compose.yaml runs ghcr.io/modlogtv/halyard:$HALYARD_VERSION, built below.
+      HALYARD_VERSION: compose-test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the app image from this branch
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ghcr.io/modlogtv/halyard:compose-test
+          # Reuses the layers the Release workflow caches on main; PR runs don't write the cache.
+          cache-from: type=gha
+
+      - name: Get the Compose file of the base branch
+        env:
+          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          mkdir -p "$RUNNER_TEMP/base"
+          git show FETCH_HEAD:deploy/compose/compose.yaml >"$RUNNER_TEMP/base/compose.yaml"
+
+      - name: Fresh install
+        run: scripts/test-compose.sh fresh
+
+      # Keep this at 17: installs made with Halyard 0.1.0 and earlier run postgres:17-alpine.
+      - name: Upgrade from Postgres 17
+        run: scripts/test-compose.sh upgrade --from-image postgres:17-alpine
+
+      # What most installs run before this change. Skipped when the Postgres major is the same.
+      - name: Upgrade from the base branch's Compose file
+        run: scripts/test-compose.sh upgrade --from-compose "$RUNNER_TEMP/base/compose.yaml"
+
+      - name: Development docker-compose.yml
+        run: |
+          scripts/test-compose.sh --compose docker-compose.yml fresh
+          scripts/test-compose.sh --compose docker-compose.yml upgrade --from-image postgres:17-alpine

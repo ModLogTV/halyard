@@ -28,6 +28,16 @@ bunx turbo run test --filter=@modlogtv/halyard-engine   # one package
 
 Backend code is written test-first. The evaluation engine in `packages/engine` must stay dependency-free.
 
+Changes to `deploy/compose/` or `docker-compose.yml` also run the Compose workflow: it starts the
+setup on an empty volume and on volumes of older Postgres majors, which Postgres upgrades on start.
+Run it locally with Docker (see `scripts/test-compose.sh` for all tests):
+
+```sh
+docker build -t ghcr.io/modlogtv/halyard:dev .
+HALYARD_VERSION=dev scripts/test-compose.sh fresh
+HALYARD_VERSION=dev scripts/test-compose.sh upgrade --from-image postgres:17-alpine
+```
+
 ## Conventions
 
 - TypeScript strict, 2 spaces, single quotes, no semicolons (enforced by Biome).
