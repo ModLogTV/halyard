@@ -64,6 +64,8 @@ docker compose logs -f halyard
 
 The `.env` file holds the secrets; keep it out of version control. `HALYARD_VERSION` pins the image tag (`latest`, `0.1.0`, `edge`) and `HALYARD_PORT` the published host port. The app container runs with a read-only root filesystem. All state lives in the `halyard-pgdata` volume, see [Backup and restore](#backup-and-restore).
 
+The bundled Postgres upgrades the data in that volume by itself when a new `compose.yaml` raises the Postgres major. Back up before that, see [Postgres upgrades](#postgres-upgrades).
+
 ## Accounts and sign-up
 
 Halyard has no email delivery and needs none. Accounts work like this:
@@ -109,6 +111,43 @@ docker compose exec -T postgres pg_restore -U halyard -d halyard --clean --if-ex
 ```
 
 Back up `BETTER_AUTH_SECRET` together with the dump: sessions and the API key hashes are only valid with the secret they were created with. Schedule dumps before every upgrade with migrations and on a regular cadence; a daily `pg_dump` is sufficient for most teams.
+
+## Postgres upgrades
+
+This section is about the Postgres that the Compose setup bundles. If you run Postgres yourself (your own container, Helm, a managed service), upgrade it the way you normally do; Halyard works with 14 and newer.
+
+The Compose file runs [`pgautoupgrade/pgautoupgrade`](https://github.com/pgautoupgrade/docker-pgautoupgrade): the official Postgres Alpine image plus the binaries of older Postgres majors. Its image tag sets the Postgres major (`19-alpine`; the `compose.yaml` of Halyard 0.1.0 ran Postgres 17), so the major only changes when you use a newer `compose.yaml`. On the next `docker compose up -d`, the postgres container then:
+
+1. finds data of an older major in the `halyard-pgdata` volume,
+2. upgrades it in place with `pg_upgrade --link`,
+3. updates the planner statistics and rebuilds all indexes,
+4. starts the new Postgres.
+
+The app waits for this: Postgres accepts connections only after the upgrade, and the health check gives it up to 30 minutes (`start_period`) before it counts as unhealthy. On a typical Halyard database the upgrade takes seconds; rebuilding the indexes takes longer the larger the database is. Follow it with `docker compose logs -f postgres` and don't stop the container while it runs. Before a change of this tag is merged, CI tests it with a fresh install and with upgrades of existing volumes from older majors.
+
+**Back up first.** The upgrade rewrites the data in place, and the old major can't read it afterwards. Dump the database while the old version still runs, before you download the new `compose.yaml`:
+
+```sh
+docker compose exec -T postgres pg_dump -U halyard -Fc halyard > halyard-before-postgres-upgrade.dump
+```
+
+Keep `BETTER_AUTH_SECRET` with the dump, see [Backup and restore](#backup-and-restore).
+
+**Disk space.** `--link` hard-links the data files instead of copying them, so the upgrade needs little extra space in the volume: a new empty cluster (about 50 MB), some WAL and room to rebuild the largest index. Keep at least as much free space as the database uses, plus room for the dump. `docker compose exec postgres du -sh /var/lib/postgresql/data` shows the size.
+
+**If the upgrade fails**, the postgres container prints the `pg_upgrade` logs and exits, and Halyard stays unavailable. A lock file (`upgrade_in_progress.lock` in the data directory) keeps later starts from touching the half-upgraded data. Roll back as described below.
+
+**Rolling back** to the previous major, after a failed upgrade or if the new version causes problems, means restoring the dump into a new volume:
+
+```sh
+docker compose down --volumes   # deletes the halyard-pgdata volume, so only with the dump at hand
+# in compose.yaml, set the postgres image back to the previous major, e.g. pgautoupgrade/pgautoupgrade:17-alpine
+docker compose up -d postgres
+docker compose exec -T postgres pg_restore -U halyard -d halyard --clean --if-exists < halyard-before-postgres-upgrade.dump
+docker compose up -d
+```
+
+If the postgres container exits with `Error: in 18+, these Docker images are configured to store database data in a format ...`, your `compose.yaml` runs the official `postgres` image 18 or newer with Halyard's volume layout (the `compose.yaml` on `main` did briefly in December 2026). That image refuses to start before it changes anything, so your data is untouched: download the current `compose.yaml` and run `docker compose up -d`.
 
 ## Kubernetes (Helm)
 
@@ -213,7 +252,7 @@ The ServiceMonitor scrapes the `http` port on `/metrics`. When a token is config
 ## Upgrading
 
 1. Read the release notes for the version you are moving to.
-2. Back up the database (`pg_dump`) before upgrades that contain migrations.
+2. Back up the database (`pg_dump`) before upgrades that contain migrations, and before a new `compose.yaml` raises the Postgres major (see [Postgres upgrades](#postgres-upgrades)).
 3. Docker / Compose: `docker compose pull && docker compose up -d`. Migrations run when the new container starts. Pin a version tag (`X.Y.Z`) instead of `latest` for predictable upgrades.
 4. Helm: `helm upgrade halyard oci://ghcr.io/modlogtv/charts/halyard --version <new> --reuse-values` (or pass your values file). The Deployment rolls with `maxUnavailable: 0`, so ready pods keep serving while new pods migrate and start. If you use the migration Job, it runs before the rollout.
 5. Migrations are forward-only. During a rolling upgrade, old and new versions briefly run against the migrated schema, so expect schema changes to be backwards compatible within a release line; to roll back across a migration, restore the backup.

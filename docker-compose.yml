@@ -1,11 +1,14 @@
 services:
   postgres:
-    image: postgres:19-alpine
+    # Upgrades the data in the volume on start when the Postgres major changes; same setup as
+    # deploy/compose/compose.yaml.
+    image: pgautoupgrade/pgautoupgrade:19-alpine
     container_name: halyard-postgres
     environment:
       POSTGRES_USER: halyard
       POSTGRES_PASSWORD: halyard
       POSTGRES_DB: halyard
+      PGDATA: /var/lib/postgresql/data
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -15,6 +18,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10m
 
 volumes:
   halyard-pgdata:

@@ -10,19 +10,29 @@
 
 services:
   postgres:
-    image: postgres:19-alpine
+    # The official Postgres image plus the binaries of older majors. When the volume holds data of
+    # an older major (for example 17), it runs pg_upgrade on start, then starts this version.
+    # Back up before this tag changes, see docs/deployment.md#postgres-upgrades.
+    image: pgautoupgrade/pgautoupgrade:19-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: halyard
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: halyard
+      # Postgres 18+ images default to /var/lib/postgresql/<major>/docker. Halyard keeps its
+      # data where the volume is mounted, as it always has, so existing data is found and upgraded.
+      PGDATA: /var/lib/postgresql/data
     volumes:
       - halyard-pgdata:/var/lib/postgresql/data
     healthcheck:
+      # Replaces the image's check, which reports healthy while an upgrade runs. Postgres only
+      # accepts TCP connections once the upgrade is done, so the app waits until then.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U halyard -d halyard"]
       interval: 5s
       timeout: 5s
       retries: 10
+      # Failed checks during the start period don't count, so a long upgrade isn't "unhealthy".
+      start_period: 30m
 
   halyard:
     image: ghcr.io/modlogtv/halyard:${HALYARD_VERSION:-latest}
