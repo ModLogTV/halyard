@@ -142,9 +142,11 @@ fix() {
   fi
 
   git switch -C "$branch"
-  # Security fixes skip the minimumReleaseAge wait from bunfig.toml on purpose. bun audit fix
-  # exits 1 while advisories remain (e.g. ones only a major fixes), so the diff decides below.
-  bun audit fix --minimum-release-age=0 "${ignore_args[@]}" || true
+  # Security fixes skip the minimumReleaseAge wait from bunfig.toml on purpose. No lifecycle
+  # scripts run (--ignore-scripts): this job holds a write token, so it must not execute
+  # dependency code. bun audit fix exits 1 while advisories remain (e.g. ones only a major
+  # fixes), so the diff decides below.
+  bun audit fix --minimum-release-age=0 --ignore-scripts "${ignore_args[@]}" || true
 
   if git diff --quiet; then
     {
@@ -165,8 +167,9 @@ fix() {
   after=$(advisories .)
   fixed=$(comm -23 <(printf '%s\n' "$before") <(printf '%s\n' "$after" | sed '/^$/d'))
 
-  git add -u
-  git -c user.name="$bot_name" -c user.email="$bot_email" commit --quiet \
+  # Only manifests and lockfiles; hooks off, since nothing from the repository should run here.
+  git add -u -- ':(glob)**/package.json' ':(glob)**/bun.lock'
+  git -c core.hooksPath=/dev/null -c user.name="$bot_name" -c user.email="$bot_email" commit --quiet \
     -m "fix(deps): bun audit fix" \
     -m "Fixes $(count "$fixed") advisories at or above $level."
 
