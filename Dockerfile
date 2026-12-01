@@ -9,7 +9,7 @@
 #     -e BETTER_AUTH_URL=http://localhost:3000 \
 #     halyard:dev
 
-ARG BUN_VERSION=1.3.14
+ARG BUN_VERSION=1.4.5
 
 # ---------------------------------------------------------------------------
 # base: Bun toolchain shared by the build stages
