@@ -4,16 +4,17 @@ import { OPERATOR_KEYS, type OperatorKey } from '@/components/flags/operators'
 const MAX_LIST_ITEMS = 4
 
 /** The slice of `t` the describe helpers need; any `useTranslation` result that includes `segments` and `flags` fits. */
-export type DescribeT = (
-  key:
-    | `flags:conditions.operators.${OperatorKey}`
-    | 'segments:describe.noConditions'
-    | 'segments:describe.attributeFallback'
-    | 'segments:describe.moreItems'
-    | 'segments:describe.joinAll'
-    | 'segments:describe.joinAny',
-  options?: { count?: number },
-) => string
+export type DescribeT = {
+  (key: 'segments:describe.moreItems', options: { count: number }): string
+  (
+    key:
+      | `flags:conditions.operators.${OperatorKey}`
+      | 'segments:describe.noConditions'
+      | 'segments:describe.attributeFallback'
+      | 'segments:describe.joinAll'
+      | 'segments:describe.joinAny',
+  ): string
+}
 
 function formatScalar(value: JsonValue | undefined): string {
   if (value === undefined || value === null) return ''
