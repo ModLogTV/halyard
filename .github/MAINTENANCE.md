@@ -5,9 +5,9 @@ repositories the same way.
 
 | Part | Files | What it does |
 | --- | --- | --- |
-| Renovate | `renovate.json` | Update PRs. Minor, patch, pin, digest, lockfile maintenance and security updates merge automatically once every check is green. Majors and 0.x updates wait for you. New releases wait 3 days; security updates don't wait. |
+| Renovate | `renovate.json` | Update PRs, collected once a week: on Monday before 6:00 (Europe/Berlin) Renovate opens one PR for all minor, patch, pin and digest updates from 1.0 on, one for 0.x updates and one per major. The first one merges automatically once every check is green, Monday to Thursday between 8:00 and 17:00. Lockfile maintenance comes on the 1st of the month and merges the same way. Security updates come at any time and merge right away. New releases wait 3 days; security updates don't wait. |
 | CI gate | the CI workflow in `.github/workflows` | Frozen install, typecheck, lint, tests and build. Its green checks are the condition for every automerge. |
-| Audit | `.github/workflows/audit.yml`, `.github/scripts/bun-audit.sh` | On PRs: fails when the change adds advisories rated high or critical. On the default branch: fails on any such advisory. Daily: runs `bun audit fix` and opens a PR from `audit/bun-audit-fix`. |
+| Audit | `.github/scripts/bun-audit.sh`, a step in the CI workflow, `.github/workflows/audit.yml` | In CI on PRs: fails when the change adds advisories rated high or critical. Daily (`audit.yml`): runs `bun audit fix` and opens a PR from `audit/bun-audit-fix`; fails when advisories remain that it can't fix. |
 | AI fix | `.github/workflows/ai-fix.yml` | When CI fails on a `renovate/*` or `audit/*` branch, Claude fixes the code in a read-only job. A separate job checks the patch (no workflow, hook or config files, no binaries), pushes it to the branch, labels the PR `ai-fix` and starts CI again. |
 | Release age | `minimumReleaseAge` in `bunfig.toml` | Bun installs no version younger than 3 days. This also covers lockfile maintenance, where Renovate's own wait doesn't apply. |
 
@@ -20,13 +20,19 @@ repositories the same way.
 
 ## What you merge yourself
 
-- Major updates and 0.x updates from Renovate.
+- Major updates and the weekly 0.x PR from Renovate.
 - PRs labelled `ai-fix`. Renovate never merges a branch someone else committed to.
 - The audit PR from `audit/bun-audit-fix`.
 
 Renovate merges with its own automerge (`platformAutomerge: false`). It merges only when every
 check on the PR passed and never when a PR has no checks, so it doesn't depend on branch
 protection.
+
+## Actions minutes
+
+GitHub bills every job for at least one full minute, rounded up per job. Short checks therefore
+run as steps in an existing CI job, not as jobs of their own (the audit gate takes ten seconds).
+Renovate's weekly batch keeps update PRs, and the deploys their merges start, to a few per week.
 
 ## Limits
 
@@ -35,8 +41,8 @@ protection.
 - A security fix younger than 3 days can't be installed under `minimumReleaseAge`. Renovate's
   security PR then fails until the release is old enough. The daily audit job installs fixes
   without the wait (`bun audit fix --minimum-release-age=0`).
-- Advisories without a fix can be ignored in `AUDIT_IGNORE` in `audit.yml` (space-separated
-  GHSA IDs). Remove them once a fix exists.
+- Advisories without a fix can be ignored in `.github/audit-ignore` (one GHSA ID per line,
+  `#` starts a comment). CI and the daily job both read it. Remove them once a fix exists.
 - GitHub turns off scheduled workflows in public repositories after 60 days without activity.
   Renovate's merges count as activity.
 - Dependabot doesn't read `bun.lock`, so its alerts only cover direct dependencies. The audit

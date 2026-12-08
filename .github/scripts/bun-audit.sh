@@ -5,12 +5,14 @@
 #   bun-audit.sh gate   With BASE_SHA or BASE_REF: fail only when advisories at or above
 #                       AUDIT_LEVEL are new compared with the lockfile of that base.
 #                       Without a base: fail on any advisory at or above AUDIT_LEVEL.
+#                       Runs as a step in the CI workflow.
 #   bun-audit.sh fix    Run `bun audit fix` on FIX_BRANCH (reset to the default branch),
 #                       push it, open or update its PR and start CI_WORKFLOWS on it.
 #
 # Environment:
 #   AUDIT_LEVEL     low | moderate | high | critical (default: high)
-#   AUDIT_IGNORE    space-separated advisory IDs to ignore, e.g. "GHSA-xxxx-xxxx-xxxx"
+#   AUDIT_IGNORE    space-separated advisory IDs to ignore, e.g. "GHSA-xxxx-xxxx-xxxx", in
+#                   addition to the IDs in .github/audit-ignore (one per line, # comments)
 #   BASE_SHA        gate: commit to compare with
 #   BASE_REF        gate: branch to compare with when BASE_SHA is empty
 #   DEFAULT_BRANCH  fix: base branch of the PR
@@ -23,8 +25,13 @@ export LC_ALL=C
 
 level=${AUDIT_LEVEL:-high}
 summary=${GITHUB_STEP_SUMMARY:-/dev/stderr}
+# Advisories without a fix yet. The file is the place for them: CI and the daily job both read it.
+ignore_ids=${AUDIT_IGNORE:-}
+if [[ -f .github/audit-ignore ]]; then
+  ignore_ids+=" $(sed 's/#.*//' .github/audit-ignore | tr -s '[:space:]' ' ')"
+fi
 ignore_args=()
-for id in ${AUDIT_IGNORE:-}; do
+for id in $ignore_ids; do
   ignore_args+=("--ignore=$id")
 done
 
@@ -38,10 +45,14 @@ advisories() {
     cat "$err" >&2
     return 2
   fi
-  jq -r --arg level "$level" '
+  # `bun audit --json` doesn't apply --ignore to its report, so the IDs are filtered here: the
+  # GHSA ID at the end of the advisory URL, or bun's numeric advisory ID.
+  jq -r --arg level "$level" --arg ignore "$ignore_ids" '
     def rank: {"low": 1, "moderate": 2, "high": 3, "critical": 4}[.] // 0;
-    to_entries[] | .key as $pkg | .value[]
+    ($ignore | split(" ") | map(select(. != ""))) as $ignored
+    | to_entries[] | .key as $pkg | .value[]
     | select((.severity | rank) >= ($level | rank))
+    | select((.url | split("/") | last | IN($ignored[])) or (.id | tostring | IN($ignored[])) | not)
     | [.url, $pkg, .severity, (.title | gsub("[\t\n]"; " "))] | @tsv' <<<"$json" | sort -u
 }
 
@@ -65,8 +76,11 @@ gate() {
 
   base=${BASE_SHA:-}
   if [[ -z $base && -n ${BASE_REF:-} ]]; then
-    git fetch --no-tags --depth=1 origin "$BASE_REF"
-    base=$(git rev-parse FETCH_HEAD)
+    # A checkout with full history already has it (and may have no credentials left to fetch).
+    if ! base=$(git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}"); then
+      git fetch --no-tags --depth=1 origin "$BASE_REF"
+      base=$(git rev-parse FETCH_HEAD)
+    fi
   fi
 
   if [[ -z $base ]]; then
